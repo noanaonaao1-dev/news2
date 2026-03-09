@@ -1,0 +1,158 @@
+---
+import Layout from '../../components/Layout.astro';
+import Breadcrumbs from '../../components/Breadcrumbs.astro';
+import AdSlot from '../../components/AdSlot.astro';
+import { CATEGORIES } from '../../utils/categories';
+import { getPostBySlug, getMergedPosts } from '../../utils/posts';
+import { marked } from 'marked';
+
+export const prerender = false;
+
+const { slug } = Astro.params;
+if (!slug) return Astro.redirect('/404');
+
+// @ts-ignore
+const runtime = Astro.locals.runtime;
+const post = await getPostBySlug(slug, runtime?.env);
+
+if (!post) return Astro.redirect('/404');
+
+const { data, body } = post;
+const rawContentHtml = await marked.parse(body);
+
+// 2番目の段落の後に広告を挿入するロジック
+const paragraphs = rawContentHtml.split('</p>');
+let contentHtml = rawContentHtml;
+let adInserted = false;
+
+if (paragraphs.length > 2) {
+  const firstPart = paragraphs.slice(0, 2).join('</p>') + '</p>';
+  const secondPart = paragraphs.slice(2).join('</p>');
+  // AdSlotはサーバーコンポーネントとしてレンダリングされる必要があるため、
+  // ここではプレースホルダーを挿入し、後でLayout側かコンポーネント側で置換するか、
+  // 直接.astroのテンプレート部分で分割して表示する。
+  // 今回はテンプレート部分で分割表示する。
+}
+
+const allPosts = await getMergedPosts(runtime?.env);
+const latestPosts = allPosts
+  .filter(p => p.slug !== slug)
+  .slice(0, 4);
+
+const categoryLabel = CATEGORIES[data.category as keyof typeof CATEGORIES];
+const formattedDate = new Date(data.date).toLocaleDateString('ja-JP', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+---
+
+<Layout
+  title={data.title}
+  description={data.description}
+  image={data.image}
+  type="article"
+  publishedDate={new Date(data.date).toISOString()}
+  canonical={data.canonical}
+>
+  <Breadcrumbs items={[{ text: categoryLabel, href: `/category/${data.category}` }, { text: data.title }]} />
+
+  <article class="prose prose-slate max-w-none">
+    <header class="mb-8 border-b border-gray-100 pb-6">
+      <div class="flex items-center gap-2 mb-3">
+        <a href={`/category/${data.category}`} class="text-xs font-bold text-white bg-navy px-2 py-0.5 rounded">
+          {categoryLabel}
+        </a>
+      </div>
+      <h1 class="text-2xl md:text-3xl font-bold leading-tight mb-4 text-gray-900">
+        {data.title}
+      </h1>
+      <div class="flex flex-wrap items-center gap-4 text-sm text-gray-500">
+        <div class="flex items-center">
+          <span class="mr-1">投稿日:</span>
+          <time datetime={new Date(data.date).toISOString()}>{formattedDate}</time>
+        </div>
+        <div class="flex items-center">
+          <span class="mr-1">著者:</span>
+          <span>{data.author}</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="article-body leading-relaxed text-gray-800 space-y-6">
+      {data.image && (
+        <div class="mb-6">
+          <img
+            src={data.image}
+            alt={data.title}
+            width="800"
+            height="450"
+            class="w-full h-auto object-cover rounded shadow-sm"
+          />
+        </div>
+      )}
+
+      <div id="article-content" class="content">
+        {paragraphs.length > 2 ? (
+          <>
+            <div set:html={paragraphs.slice(0, 2).join('</p>') + '</p>'} />
+            <AdSlot />
+            <div set:html={paragraphs.slice(2).join('</p>')} />
+          </>
+        ) : (
+          <div set:html={rawContentHtml} />
+        )}
+        <AdSlot id="monetag-ad-bottom" />
+      </div>
+
+      <div class="mt-12 pt-6 border-t border-gray-100">
+        <p class="text-xs text-gray-400">
+          出典：<a href={data.canonical || Astro.url} class="underline">{data.canonical || Astro.url}</a>
+        </p>
+      </div>
+    </div>
+  </article>
+
+  <section class="mt-16 border-t border-gray-100 pt-8">
+    <h2 class="text-xl font-bold text-navy-dark mb-6 flex items-center">
+      <span class="w-1.5 h-6 bg-navy-dark mr-2"></span>
+      最新のニュース
+    </h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+      {latestPosts.map((post) => (
+        <a href={`/post/${post.slug}`} class="flex gap-4 group">
+          <div class="flex-shrink-0 w-20 h-20 overflow-hidden bg-gray-100">
+            <img
+              src={post.data.image || '/placeholder.webp'}
+              alt={post.data.title}
+              width="80"
+              height="80"
+              loading="lazy"
+              class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+            />
+          </div>
+          <div class="flex flex-col justify-center">
+            <h3 class="text-sm font-bold leading-tight line-clamp-2 group-hover:text-navy transition-colors">
+              {post.data.title}
+            </h3>
+            <time datetime={new Date(post.data.date).toISOString()} class="text-[10px] text-gray-400 mt-1">
+              {new Date(post.data.date).toLocaleDateString('ja-JP')}
+            </time>
+          </div>
+        </a>
+      ))}
+    </div>
+  </section>
+
+</Layout>
+
+<style is:global>
+  .content h2 {
+    @apply text-xl font-bold text-navy border-l-4 border-navy pl-3 mb-4 mt-8;
+  }
+  .content p {
+    @apply mb-4 leading-loose;
+  }
+</style>
